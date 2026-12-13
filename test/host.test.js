@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+const owner = { principal: { kind: 'owner' } };
+
 async function request(handler, value, options = {}) {
   const encoded = Buffer.from(JSON.stringify(value));
   const chunks = Array.from(encoded, value => Buffer.from([value]));
@@ -16,7 +18,7 @@ async function request(handler, value, options = {}) {
     async *[Symbol.asyncIterator]() { yield* chunks; },
   };
   const res = { writeHead(status) { this.status = status; }, end(body) { this.body = JSON.parse(body); } };
-  await handler(req, res);
+  await handler(req, res, options.peer);
   return res;
 }
 
@@ -61,12 +63,12 @@ test('Host 使用 DSH JSON 存储初始化并在重新打开时读取缓存', {
     settings: { describe: () => [] },
     configEditor: { entries: () => [] },
     webServer: { register(route) { handler = route.handler; return () => {}; } },
-    connection: { requestRejection() {} },
+    connection: {},
     logger: { warn: t.mock.fn() },
   };
 
   await apply(ctx, Config({}));
-  const refresh = await request(handler, { action: 'refresh' });
+  const refresh = await request(handler, { action: 'refresh' }, { peer: owner });
   assert.equal(refresh.status, 200);
   const { cache } = refresh.body.value;
   assert.equal(cache.ready, true);
@@ -78,7 +80,7 @@ test('Host 使用 DSH JSON 存储初始化并在重新打开时读取缓存', {
     await disposers.pop()();
   }
   await apply(ctx, Config({}));
-  const status = await request(handler, { action: 'status' });
+  const status = await request(handler, { action: 'status' }, { peer: owner });
   assert.equal(status.status, 200);
   assert.deepEqual(status.body.value.cache, cache);
   assert.equal(fetchCount, 2);
@@ -87,12 +89,11 @@ test('Host 使用 DSH JSON 存储初始化并在重新打开时读取缓存', {
   }
 });
 
-test('Host 注册、鉴权、中文流分片和继承关系并发校验', async () => {
+test('Host 注册、鉴权、中文流分片和继承关系并发校验', async t => {
   const { apply, Config } = await import('../src/index.js');
   assert.equal(typeof Config({}).relations.get, 'function');
   let relations = { bodies: { '["本地","模型"]': 'openai/gpt-test' }, sources: {} };
   let handler;
-  let rejected = false;
   let saved;
   const disposers = [];
   const entry = { options: { name: 'dsh-model-meta-fill', config: {} } };
@@ -118,39 +119,69 @@ test('Host 注册、鉴权、中文流分片和继承关系并发校验', async 
       assert.equal(spec.name, 'model_meta_fill');
       return { global: { get: () => ({ cache: { models, api, updatedAt: new Date().toISOString(), version: 'v1' } }), set: async () => {} }, close: async () => {} };
     } },
-    webServer: { register(route) { handler = route.handler; return () => {}; } },
-    connection: { requestRejection(request) { assert.ok(request.headers); return rejected ? 403 : undefined; } },
+    webServer: { register(route) {
+      assert.equal(route.auth, 'required');
+      handler = route.handler;
+      return () => {};
+    } },
+    connection: { admit() { assert.fail('不应重复认证 WebServer 已准入的请求'); } },
     logger: { warn() {} },
   };
   await apply(ctx, { relations: { get: () => structuredClone(relations) } });
+  const asOwner = (value, options) => request(handler, value, { peer: owner, ...options });
 
-  let result = await request(handler, { action: 'catalog', query: '模型' });
+  let result = await asOwner({ action: 'catalog', query: '模型' });
   assert.equal(result.status, 200);
   assert.equal(result.body.ok, true);
-  const relationsResult = await request(handler, { action: 'relations' });
+  const relationsResult = await asOwner({ action: 'relations' });
   assert.equal(relationsResult.status, 200);
   const { relationsRevision } = relationsResult.body.value;
-  result = await request(handler, { action: 'saveRelation', kind: 'body', key: '["本地","模型"]', target: 'openai/gpt-test', expectedRevision: relationsRevision });
+  result = await asOwner({ action: 'saveRelation', kind: 'body', key: '["本地","模型"]', target: 'openai/gpt-test', expectedRevision: relationsRevision });
   assert.equal(result.status, 200);
   assert.deepEqual(saved.relations.bodies, relations.bodies);
-  result = await request(handler, { action: 'customTemplate', provider: '本地', id: '模型' });
+  result = await asOwner({ action: 'customTemplate', provider: '本地', id: '模型' });
   assert.deepEqual(result.body.value.parameters, { contextWindow: 100000, input: ['text'], reasoningEfforts: false });
   const custom = { contextWindow: 100000, maxTokens: 8192, input: ['text'], reasoningEfforts: { high: 'high', off: null } };
-  const { relationsRevision: currentRevision } = (await request(handler, { action: 'relations' })).body.value;
-  result = await request(handler, { action: 'saveRelation', kind: 'custom', key: '模型', target: custom, expectedRevision: currentRevision });
+  const { relationsRevision: currentRevision } = (await asOwner({ action: 'relations' })).body.value;
+  result = await asOwner({ action: 'saveRelation', kind: 'custom', key: '模型', target: custom, expectedRevision: currentRevision });
   assert.equal(result.status, 200);
   const reloaded = Config({ relations: saved.relations }).relations.get();
   assert.deepEqual(reloaded.custom['模型'], custom);
   assert.deepEqual(reloaded.bodies, relations.bodies);
-  result = await request(handler, { action: 'saveRelation', kind: 'custom', key: '模型', target: null, expectedRevision: currentRevision });
+  result = await asOwner({ action: 'saveRelation', kind: 'custom', key: '模型', target: null, expectedRevision: currentRevision });
   assert.equal(result.body.error.code, 'STALE_RELATIONS');
-  rejected = true;
-  result = await request(handler, { action: 'status' });
-  assert.equal(result.status, 403);
-  assert.equal(result.body.error.code, 'ACCESS_DENIED');
-  rejected = false;
-  result = await request(handler, { action: 'status' }, { headers: { 'content-type': 'application/json' } });
+  result = await asOwner({ action: 'status' }, { headers: { 'content-type': 'application/json' } });
   assert.equal(result.status, 400);
+
+  await t.test('新版缺少身份或非所有者时拒绝请求，不回退到旧鉴权', async () => {
+    for (const peer of [undefined, {}, { principal: { kind: 'guest' } }]) {
+      const denied = await request(handler, { action: 'saveRelation' }, { peer });
+      assert.equal(denied.status, 403);
+      assert.equal(denied.body.error.code, 'ACCESS_DENIED');
+    }
+    ctx.connection.requestRejection = () => assert.fail('新版缺少身份时不可回退');
+    assert.equal((await request(handler, { action: 'status' })).status, 403);
+    ctx.connection = {};
+    assert.equal((await request(handler, { action: 'status' })).status, 403);
+  });
+
+  await t.test('旧版 DSH 兼容：仅无 Peer 时使用原请求头鉴权并保留拒绝状态码', async () => {
+    let rejection;
+    const headers = { 'x-dsh-model-meta': '1', 'content-type': 'application/json' };
+    ctx.connection = { requestRejection(request) {
+      assert.equal(request.headers, headers);
+      return rejection;
+    } };
+    const status = () => request(handler, { action: 'status' }, { headers });
+    assert.equal((await status()).status, 200);
+    const guest = await request(handler, { action: 'status' }, { peer: { principal: { kind: 'guest' } } });
+    assert.equal(guest.status, 403);
+    for (rejection of [401, 403, 503]) {
+      const denied = await status();
+      assert.equal(denied.status, rejection);
+      assert.equal(denied.body.error.code, 'ACCESS_DENIED');
+    }
+  });
   for (const dispose of disposers.reverse()) {
     if (dispose) {
       await dispose();

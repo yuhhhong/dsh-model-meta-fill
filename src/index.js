@@ -32,6 +32,14 @@ function send(res, status, value) {
   res.end(JSON.stringify(value));
 }
 
+function actionRejection(connection, req, peer) {
+  // TODO(legacy-dsh): 后续版本停止支持 DSH 0.2.x 时，删除此分支和 connection 注入。
+  if (peer === undefined && typeof connection.admit !== 'function' && typeof connection.requestRejection === 'function') {
+    return connection.requestRejection({ headers: req.headers });
+  }
+  return peer?.principal?.kind === 'owner' ? undefined : 403;
+}
+
 async function readBody(req) {
   const chunks = [];
   let byteLength = 0;
@@ -102,10 +110,11 @@ export async function apply(ctx, config) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: ACTION_PATH,
-    async handler(req, res) {
-      const rejection = ctx.connection.requestRejection({ headers: req.headers });
+    auth: 'required',
+    async handler(req, res, peer) {
+      const rejection = actionRejection(ctx.connection, req, peer);
       if (rejection) {
-        send(res, rejection, { ok: false, error: { code: 'ACCESS_DENIED', message: '请从已登录的 DSH 页面操作。' } });
+        send(res, rejection, { ok: false, error: { code: 'ACCESS_DENIED', message: '请使用 DSH 所有者身份登录后操作。' } });
         return;
       }
       if (req.method !== 'POST' || req.headers['x-dsh-model-meta'] !== '1' || !req.headers['content-type']?.startsWith('application/json')) {

@@ -81,7 +81,9 @@ To uninstall:
 dsh plugin --profile web remove dsh-model-meta-fill
 ```
 
-The current plugin version is `0.2.0`. The supported DSH range is `>=0.2.2-rc.2 <0.3.0`.
+The current plugin version is `0.2.1`. The supported DSH range is `>=0.2.2-rc.2 <0.3.0 || ^0.3.0-rc.1`.
+
+**Deprecation notice:** Support for DSH `0.2.x` is temporary and will be removed in a future plugin release. Upgrade to DSH `0.3.0-rc.1` or a later `0.3.x` release and sign in as the owner.
 
 ## Usage
 
