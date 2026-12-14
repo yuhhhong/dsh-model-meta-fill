@@ -49,6 +49,16 @@ jobs:
         if: github.ref_name != 'v0.1.0'
         run: npm publish "$RUNNER_TEMP/dsh-model-meta-fill-${GITHUB_REF_NAME#v}.tgz" --access public --ignore-scripts
 
+      - name: 触发 npmmirror 同步
+        if: github.ref_name != 'v0.1.0'
+        run: |
+          if curl --fail --silent --show-error --output /dev/null --max-time 15 --retry 2 \
+            --request PUT --json '{}' https://registry.npmmirror.com/-/package/dsh-model-meta-fill/syncs; then
+            echo "已提交 npmmirror 同步请求，镜像更新可能有延迟。"
+          else
+            echo "::warning::npm 已发布，但未能确认 npmmirror 同步请求，请稍后检查国内源版本。"
+          fi
+
       - name: 创建 GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
