@@ -40,17 +40,13 @@ jobs:
       - name: 运行测试
         run: npm test
 
-      # 0.1.0 已手动发布，只为该标签创建 GitHub Release。
       - name: 打包 npm 发布产物
-        if: github.ref_name != 'v0.1.0'
         run: npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
 
       - name: 通过 Trusted Publishing 发布到 npm
-        if: github.ref_name != 'v0.1.0'
         run: npm publish "$RUNNER_TEMP/dsh-model-meta-fill-${GITHUB_REF_NAME#v}.tgz" --access public --ignore-scripts
 
       - name: 触发 npmmirror 同步
-        if: github.ref_name != 'v0.1.0'
         run: |
           if curl --fail --silent --show-error --output /dev/null --max-time 15 --retry 2 \
             --request PUT --json '{}' https://registry.npmmirror.com/-/package/dsh-model-meta-fill/syncs; then
