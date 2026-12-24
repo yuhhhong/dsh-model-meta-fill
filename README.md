@@ -81,7 +81,7 @@ dsh plugin --profile web add github:yuhhhong/dsh-model-meta-fill
 dsh plugin --profile web remove dsh-model-meta-fill
 ```
 
-当前插件版本为 `0.2.1`，支持的 DSH 版本范围为 `>=0.2.2-rc.2 <0.3.0 || ^0.3.0-rc.1`。
+当前插件版本为 `0.2.2`。插件不声明 DSH 宿主要求，DSH 不会因版本不匹配拒绝安装或加载本插件；具体功能仍取决于所用 DSH 版本。
 
 **旧版兼容说明：** DSH `0.2.x` 仅作过渡支持，后续插件版本将移除该兼容分支。建议升级到 DSH `0.3.0-rc.1` 或更新的 `0.3.x` 版本，并使用所有者身份操作。
 

@@ -9,6 +9,15 @@ import { pathToFileURL } from 'node:url';
 
 const owner = { principal: { kind: 'owner' } };
 
+test('包清单不声明 DSH 宿主要求', async () => {
+  const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  const lock = JSON.parse(await readFile(new URL('../package-lock.json', import.meta.url), 'utf8'));
+  const dshPeers = Object.keys(manifest.peerDependencies ?? {}).filter(name => name === '@deepseek-ai/dsh' || name.startsWith('@deepseek-ai/dsh-'));
+  assert.equal(manifest.engines?.dsh, undefined);
+  assert.deepEqual(dshPeers, []);
+  assert.equal(lock.packages[''].engines?.dsh, undefined);
+});
+
 async function request(handler, value, options = {}) {
   const encoded = Buffer.from(JSON.stringify(value));
   const chunks = Array.from(encoded, value => Buffer.from([value]));

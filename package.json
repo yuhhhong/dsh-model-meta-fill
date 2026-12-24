@@ -1,6 +1,6 @@
 {
   "name": "dsh-model-meta-fill",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -8,7 +8,6 @@
   },
   "type": "module",
   "description": "根据 models.dev 匹配模型资料、管理来源关系并预览填入上下文窗口、最大输出 token 数、输入类型与思考等级。",
-  "engines": { "dsh": ">=0.2.2-rc.2 <0.3.0 || ^0.3.0-rc.1" },
   "exports": {
     ".": "./src/index.js",
     "./client": "./src/client.js",
